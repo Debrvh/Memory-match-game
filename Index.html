@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memory Match</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px;
+      font-family: sans-serif;
+      color: #fff;
+    }
+    h1 { font-size: 28px; margin-bottom: 16px; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-bottom: 14px;
+    }
+    .btn {
+      padding: 7px 18px;
+      border-radius: 20px;
+      border: none;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 13px;
+      color: #fff;
+      background: rgba(255,255,255,0.15);
+    }
+    .btn.active-diff { background: #e94560; }
+    .btn.active-mode { background: #0f9b58; }
+    #stats {
+      margin-bottom: 14px;
+      font-size: 14px;
+      min-height: 20px;
+    }
+    #grid {
+      display: grid;
+      gap: 8px;
+    }
+    .card {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      cursor: pointer;
+      font-size: 28px;
+      background: rgba(233,69,96,0.25);
+      border: 2px solid rgba(233,69,96,0.5);
+      transition: background 0.2s, border 0.2s;
+      user-select: none;
+    }
+    .card.up   { background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.4); }
+    .card.done { background: rgba(15,155,88,0.3);    border-color: #0f9b58; cursor: default; box-shadow: 0 0 8px #0f9b5866; }
+    /* Win modal */
+    #overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.78);
+      z-index: 9;
+    }
+    #modal {
+      display: none;
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      background: linear-gradient(135deg, #1a1a2e, #0f3460);
+      border: 2px solid #e94560;
+      border-radius: 24px;
+      padding: 40px 50px;
+      text-align: center;
+      z-index: 10;
+    }
+    #modal h2 { font-size: 24px; margin: 12px 0 8px; }
+    #modal p  { color: #aaa; margin-bottom: 20px; }
+    #modal .btn { background: #e94560; font-size: 15px; padding: 12px 30px; }
+  </style>
+</head>
+<body>
+
+<h1>🃏 Memory Match</h1>
+
+<div class="controls">
+  <button class="btn active-diff" id="dE" onclick="setDiff('E')">Easy</button>
+  <button class="btn"             id="dM" onclick="setDiff('M')">Medium</button>
+  <button class="btn"             id="dH" onclick="setDiff('H')">Hard</button>
+  &nbsp;
+  <button class="btn active-mode" id="mS" onclick="setMode('S')">Solo</button>
+  <button class="btn"             id="m2" onclick="setMode('2')">2 Players</button>
+  <button class="btn"                     onclick="restart()">↺ Restart</button>
+</div>
+
+<div id="stats"></div>
+<div id="grid"></div>
+
+<div id="overlay" onclick="return;"></div>
+<div id="modal">
+  <div style="font-size:52px">🎉</div>
+  <h2 id="wtitle"></h2>
+  <p  id="wsub"></p>
+  <button class="btn" onclick="restart()">Play Again</button>
+</div>
+
+<script>
+  var EMOJIS = ["🐶","🐱","🦊","🐼","🐨","🦁","🐯","🐸","🦋","🐙","🦄","🐳","🦀","🌸","🍕","🎸","🚀","🌈"];
+  var COLS   = { E: 4, M: 5, H: 6 };
+  var ROWS   = { E: 4, M: 4, H: 6 };
+
+  var diff = "E", mode = "S";
+  var cards, sel, moves, scores, turn, locked;
+  var best = { E: null, M: null, H: null };
+
+  function shuffle(arr) {
+    var a = arr.slice(), i, j, t;
+    for (i = a.length - 1; i > 0; i--) {
+      j = Math.floor(Math.random() * (i + 1));
+      t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function setDiff(d) {
+    diff = d;
+    document.getElementById("dE").className = "btn" + (d === "E" ? " active-diff" : "");
+    document.getElementById("dM").className = "btn" + (d === "M" ? " active-diff" : "");
+    document.getElementById("dH").className = "btn" + (d === "H" ? " active-diff" : "");
+    restart();
+  }
+
+  function setMode(m) {
+    mode = m;
+    document.getElementById("mS").className = "btn" + (m === "S" ? " active-mode" : "");
+    document.getElementById("m2").className = "btn" + (m === "2" ? " active-mode" : "");
+    restart();
+  }
+
+  function restart() {
+    var cols  = COLS[diff];
+    var rows  = ROWS[diff];
+    var pairs = (cols * rows) / 2;
+    var em    = shuffle(EMOJIS).slice(0, pairs);
+    var all   = shuffle(em.concat(em));
+    cards = [];
+    for (var i = 0; i < all.length; i++) {
+      cards.push({ e: all[i], up: false, done: false });
+    }
+    sel = []; moves = 0; scores = [0, 0]; turn = 0; locked = false;
+    document.getElementById("overlay").style.display = "none";
+    document.getElementById("modal").style.display   = "none";
+    render();
+  }
+
+  function render() {
+    var cols = COLS[diff];
+    var sz   = cols === 6 ? 62 : (cols === 5 ? 70 : 82);
+    var fs   = sz < 70 ? "22px" : "28px";
+    var grid = document.getElementById("grid");
+    grid.style.gridTemplateColumns = "repeat(" + cols + ", " + sz + "px)";
+    grid.innerHTML = "";
+
+    for (var i = 0; i < cards.length; i++) {
+      (function(idx) {
+        var c   = cards[idx];
+        var div = document.createElement("div");
+        div.className   = "card" + (c.done ? " done" : (c.up ? " up" : ""));
+        div.style.width  = sz + "px";
+        div.style.height = sz + "px";
+        div.style.fontSize = fs;
+        div.textContent = (c.up || c.done) ? c.e : "?";
+        if (!c.done && !c.up) {
+          div.onclick = function() { flip(idx); };
+        }
+        grid.appendChild(div);
+      })(i);
+    }
+
+    var st = document.getElementById("stats");
+    if (mode === "S") {
+      st.textContent = "Moves: " + moves + (best[diff] !== null ? "   |   Best: " + best[diff] : "");
+    } else {
+      st.textContent = (turn === 0 ? "► " : "  ") + "P1: " + scores[0] +
+                       "   " +
+                       (turn === 1 ? "► " : "  ") + "P2: " + scores[1];
+    }
+  }
+
+  function flip(i) {
+    if (locked || cards[i].up || cards[i].done || sel.length === 2) return;
+    cards[i].up = true;
+    sel.push(i);
+    render();
+
+    if (sel.length === 2) {
+      locked = true;
+      var a     = sel[0];
+      var b     = sel[1];
+      var match = cards[a].e === cards[b].e;
+
+      setTimeout(function() {
+        if (match) {
+          cards[a].done = true;
+          cards[b].done = true;
+          if (mode === "2") { scores[turn]++; }
+        } else {
+          cards[a].up = false;
+          cards[b].up = false;
+          if (mode === "2") { turn = 1 - turn; }
+        }
+        moves++;
+        sel    = [];
+        locked = false;
+        render();
+        checkWin();
+      }, 850);
+    }
+  }
+
+  function checkWin() {
+    for (var i = 0; i < cards.length; i++) {
+      if (!cards[i].done) return;
+    }
+    if (mode === "S") {
+      if (best[diff] === null || moves < best[diff]) { best[diff] = moves; }
+      document.getElementById("wtitle").textContent = "You did it!";
+      document.getElementById("wsub").textContent   =
+        "Completed in " + moves + " moves" + (best[diff] === moves ? " — New best! ⭐" : "");
+    } else {
+      var w = scores[0] > scores[1] ? "Player 1 wins! 🏆"
+            : scores[1] > scores[0] ? "Player 2 wins! 🏆"
+            : "It's a tie! 🤝";
+      document.getElementById("wtitle").textContent = w;
+      document.getElementById("wsub").textContent   = "P1: " + scores[0] + " pairs   |   P2: " + scores[1] + " pairs";
+    }
+    document.getElementById("overlay").style.display = "block";
+    document.getElementById("modal").style.display   = "block";
+  }
+
+  restart();
+</script>
+</body>
+</html>
